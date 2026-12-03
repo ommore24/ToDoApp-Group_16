@@ -101,6 +101,30 @@ def next_id(items):
     return max([item["id"] for item in items], default=0) + 1
 
 
+def prepare_task_subtask_progress(task_list):
+    """Add display-only subtask counts before rendering the user task list."""
+    for task in task_list:
+        subtasks = task.setdefault("subtasks", [])
+        total = len(subtasks)
+        done = sum(bool(subtask.get("is_done")) for subtask in subtasks)
+        task["subtask_total"] = total
+        task["subtask_done"] = done
+        task["subtask_percent"] = round(done / total * 100) if total else 0
+    return task_list
+
+
+def sync_task_status_from_subtasks(task):
+    """Complete a parent when all its subtasks are done; reopen it if needed."""
+    subtasks = task.get("subtasks", [])
+    if not subtasks:
+        return
+
+    if all(subtask.get("is_done", False) for subtask in subtasks):
+        set_task_status(task, "Completed")
+    elif task.get("status") == "Completed":
+        set_task_status(task, "Pending")
+
+
 # Set task status and record its completion date.
 def set_task_status(task, new_status):
 
@@ -210,7 +234,7 @@ def dashboard():
 @user_required
 def task_list():
 
-    user_tasks = get_user_tasks()
+    user_tasks = prepare_task_subtask_progress(get_user_tasks())
 
     return render_template(
         "tasks.html",
@@ -244,11 +268,82 @@ def add_task():
         "status": "Pending",
         "due_date": request.form.get("due_date", ""),
         "completed_at": None,
+        "subtasks": [],
         "user": session.get("name"),
         "user_id": session.get("user_id")
     })
 
     flash("Task added successfully.")
+    return redirect(url_for("task_list"))
+
+
+# USER SUBTASK MANAGEMENT
+
+@app.route("/tasks/<int:task_id>/subtasks", methods=["POST"])
+@user_required
+def add_subtask(task_id):
+
+    task = get_task_by_id(task_id)
+    if not task or task.get("user_id") != session.get("user_id"):
+        flash("Task not found or access denied.")
+        return redirect(url_for("task_list"))
+
+    title = request.form.get("title", "").strip()
+    if not title:
+        flash("Please enter a subtask title.")
+        return redirect(url_for("task_list"))
+
+    subtasks = task.setdefault("subtasks", [])
+    subtasks.append({
+        "id": next_id(subtasks),
+        "title": title[:150],
+        "is_done": False
+    })
+    flash("Subtask added.")
+    return redirect(url_for("task_list"))
+
+
+@app.route("/tasks/<int:task_id>/subtasks/<int:subtask_id>/toggle", methods=["POST"])
+@user_required
+def toggle_subtask(task_id, subtask_id):
+
+    task = get_task_by_id(task_id)
+    if not task or task.get("user_id") != session.get("user_id"):
+        flash("Task not found or access denied.")
+        return redirect(url_for("task_list"))
+
+    subtask = next(
+        (item for item in task.get("subtasks", []) if item["id"] == subtask_id),
+        None
+    )
+    if not subtask:
+        flash("Subtask not found.")
+        return redirect(url_for("task_list"))
+
+    subtask["is_done"] = not subtask.get("is_done", False)
+    sync_task_status_from_subtasks(task)
+    flash("Subtask status updated.")
+    return redirect(url_for("task_list"))
+
+
+@app.route("/tasks/<int:task_id>/subtasks/<int:subtask_id>/delete", methods=["POST"])
+@user_required
+def delete_subtask(task_id, subtask_id):
+
+    task = get_task_by_id(task_id)
+    if not task or task.get("user_id") != session.get("user_id"):
+        flash("Task not found or access denied.")
+        return redirect(url_for("task_list"))
+
+    subtasks = task.get("subtasks", [])
+    before_count = len(subtasks)
+    task["subtasks"] = [item for item in subtasks if item["id"] != subtask_id]
+    if len(task["subtasks"]) == before_count:
+        flash("Subtask not found.")
+        return redirect(url_for("task_list"))
+
+    sync_task_status_from_subtasks(task)
+    flash("Subtask deleted.")
     return redirect(url_for("task_list"))
 
 
