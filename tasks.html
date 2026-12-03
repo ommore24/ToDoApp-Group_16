@@ -1,4 +1,3 @@
-
 {% extends "base.html" %}
 
 {% block title %}My Tasks | TaskFlow{% endblock %}
@@ -22,12 +21,7 @@
 <section class="panel">
 
     <div class="toolbar">
-        <input
-            id="taskSearch"
-            class="search-input"
-            type="search"
-            placeholder="Search tasks..."
-        >
+        <input id="taskSearch" class="search-input" type="search" placeholder="Search tasks...">
 
         <select id="statusFilter" class="filter-select">
             <option value="">All statuses</option>
@@ -54,102 +48,101 @@
 
         {% for task in tasks %}
 
-        <article
-            class="task-row task-item"
-            data-status="{{ task.status }}"
-            data-priority="{{ task.priority }}"
+        <article class="task-row task-item" data-status="{{ task.status }}" data-priority="{{ task.priority }}"
             data-overdue="{{ 'yes' if is_overdue(task) else 'no' }}"
-            data-search="{{ (task.title ~ ' ' ~ task.description)|lower|e }}"
-        >
+            data-search="{{ (task.title ~ ' ' ~ task.description ~ ' ' ~ (task.subtasks|map(attribute='title')|join(' ')))|lower|e }}">
 
             <!-- COMPLETE TASK -->
-            <form
-                action="{{ url_for('complete_task', task_id=task.id) }}"
-                method="post"
-            >
-                <button
-                    class="task-check {% if task.status == 'Completed' %}checked{% endif %}"
-                    title="Toggle completion"
-                    type="submit"
-                >
+            <form action="{{ url_for('complete_task', task_id=task.id) }}" method="post">
+                <button class="task-check {% if task.status == 'Completed' %}checked{% endif %}"
+                    title="Toggle completion" type="submit">
                     {% if task.status == 'Completed' %}✓{% endif %}
                 </button>
             </form>
 
-            <!-- TASK INFORMATION -->
-            <div class="task-info">
-                <strong>{{ task.title }}</strong>
+            <div class="task-content">
+                <div class="task-topline">
+                    <!-- TASK INFORMATION -->
+                    <div class="task-info">
+                        <strong>{{ task.title }}</strong>
+                        <small>
+                            {{ task.description or 'No description' }}
+                            {% if task.due_date %} · Due {{ task.due_date }}{% endif %}
+                        </small>
+                    </div>
 
-                <small>
-                    {{ task.description or 'No description' }}
+                    <div class="task-controls">
+                        {% if is_overdue(task) %}
+                        <span class="status overdue">Overdue</span>
+                        {% endif %}
+                        <span class="priority {{ task.priority|lower }}">{{ task.priority }}</span>
+                        <span class="status {{ task.status|lower|replace(' ', '-') }}">{{ task.status }}</span>
+                        <button type="button" class="icon-button edit-task-button" title="Edit task"
+                            aria-label="Edit task" data-id="{{ task.id }}" data-title="{{ task.title|e }}"
+                            data-description="{{ task.description|default('', true)|e }}"
+                            data-priority="{{ task.priority|e }}"
+                            data-due-date="{{ task.due_date|default('', true)|e }}">✎</button>
+                        <form action="{{ url_for('delete_task', task_id=task.id) }}" method="post"
+                            onsubmit="return confirm('Delete this task and its subtasks?')">
+                            <button class="delete-button" type="submit" title="Delete task" aria-label="Delete task">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                    fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                    stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M3 6h18"></path>
+                                    <path d="M8 6V4h8v2"></path>
+                                    <path d="M19 6l-1 14H6L5 6"></path>
+                                    <path d="M10 11v6"></path>
+                                    <path d="M14 11v6"></path>
+                                </svg>
+                            </button>
+                        </form>
+                    </div>
+                </div>
 
-                    {% if task.due_date %}
-                        · Due {{ task.due_date }}
-                    {% endif %}
-                </small>
+                <!-- PROGRESS BAR IS ABOVE THE SUBTASKS -->
+                {% if task.subtask_total %}
+                <div class="subtask-progress">
+                    <div class="subtask-progress-labels">
+                        <span>{{ task.subtask_done }} of {{ task.subtask_total }} subtasks done</span>
+                        <strong>{{ task.subtask_percent }}%</strong>
+                    </div>
+                    <div class="subtask-progress-track" role="progressbar"
+                        aria-label="{{ task.title }} subtask progress" aria-valuemin="0" aria-valuemax="100"
+                        aria-valuenow="{{ task.subtask_percent }}">
+                        <div class="subtask-progress-fill" style="width: {{ task.subtask_percent }}%"></div>
+                    </div>
+                </div>
+                {% else %}
+                <p class="subtask-empty">No subtasks yet.</p>
+                {% endif %}
+
+                <div class="subtask-list">
+                    {% for subtask in task.subtasks %}
+                    <div class="subtask-row {% if subtask.is_done %}is-done{% endif %}">
+                        <form action="{{ url_for('toggle_subtask', task_id=task.id, subtask_id=subtask.id) }}"
+                            method="post">
+                            <button class="subtask-check {% if subtask.is_done %}checked{% endif %}" type="submit"
+                                aria-label="{{ 'Mark as not done' if subtask.is_done else 'Mark as done' }}: {{ subtask.title }}">
+                                {% if subtask.is_done %}✓{% endif %}
+                            </button>
+                        </form>
+                        <span class="subtask-title">{{ subtask.title }}</span>
+                        <form action="{{ url_for('delete_subtask', task_id=task.id, subtask_id=subtask.id) }}"
+                            method="post" onsubmit="return confirm('Delete this subtask?')">
+                            <button class="subtask-delete" type="submit"
+                                aria-label="Delete subtask: {{ subtask.title }}">Delete</button>
+                        </form>
+                    </div>
+                    {% endfor %}
+                </div>
+
+                <form class="subtask-add-form" action="{{ url_for('add_subtask', task_id=task.id) }}" method="post">
+                    <label class="sr-only" for="subtask-title-{{ task.id }}">New subtask for {{ task.title }}</label>
+                    <input id="subtask-title-{{ task.id }}" type="text" name="title" maxlength="150"
+                        placeholder="Add a subtask..." required>
+                    <button class="subtask-add-button" type="submit">＋ Add subtask</button>
+                </form>
             </div>
-
-            <!-- OVERDUE STATUS -->
-            {% if is_overdue(task) %}
-                <span class="status overdue">Overdue</span>
-            {% endif %}
-
-            <!-- PRIORITY -->
-            <span class="priority {{ task.priority|lower }}">
-                {{ task.priority }}
-            </span>
-
-            <!-- TASK STATUS -->
-            <span class="status {{ task.status|lower|replace(' ', '-') }}">
-                {{ task.status }}
-            </span>
-
-            <!-- EDIT TASK -->
-            <button
-                type="button"
-                class="icon-button edit-task-button"
-                title="Edit task"
-                aria-label="Edit task"
-                data-id="{{ task.id }}"
-                data-title="{{ task.title|e }}"
-                data-description="{{ task.description|default('', true)|e }}"
-                data-priority="{{ task.priority|e }}"
-                data-due-date="{{ task.due_date|default('', true)|e }}"
-            >
-                ✎
-            </button>
-
-            <!-- DELETE TASK -->
-            <form
-                action="{{ url_for('delete_task', task_id=task.id) }}"
-                method="post"
-                onsubmit="return confirm('Delete this task?')"
-            >
-                <button
-                    class="delete-button"
-                    type="submit"
-                    title="Delete task"
-                    aria-label="Delete task"
-                >
-                    <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        width="18"
-                        height="18"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                    >
-                        <path d="M3 6h18"></path>
-                        <path d="M8 6V4h8v2"></path>
-                        <path d="M19 6l-1 14H6L5 6"></path>
-                        <path d="M10 11v6"></path>
-                        <path d="M14 11v6"></path>
-                    </svg>
-                </button>
-            </form>
 
         </article>
 
@@ -180,38 +173,21 @@
                 <h2>Create a task</h2>
             </div>
 
-            <button
-                class="icon-button"
-                id="closeTaskModal"
-                type="button"
-            >
+            <button class="icon-button" id="closeTaskModal" type="button">
                 ×
             </button>
         </div>
 
-        <form
-            action="{{ url_for('add_task') }}"
-            method="post"
-            class="task-form"
-        >
+        <form action="{{ url_for('add_task') }}" method="post" class="task-form">
 
             <label>
                 Task title
-                <input
-                    name="title"
-                    required
-                    maxlength="100"
-                    placeholder="e.g. Finish project documentation"
-                >
+                <input name="title" required maxlength="100" placeholder="e.g. Finish project documentation">
             </label>
 
             <label>
                 Description
-                <textarea
-                    name="description"
-                    rows="3"
-                    placeholder="Add a few details..."
-                ></textarea>
+                <textarea name="description" rows="3" placeholder="Add a few details..."></textarea>
             </label>
 
             <div class="form-grid">
@@ -252,41 +228,23 @@
                 <h2>Edit task</h2>
             </div>
 
-            <button
-                class="icon-button"
-                id="closeEditTaskModal"
-                type="button"
-            >
+            <button class="icon-button" id="closeEditTaskModal" type="button">
                 ×
             </button>
         </div>
 
-        <form
-            id="editTaskForm"
-            method="post"
-            class="task-form"
-        >
+        <form id="editTaskForm" method="post" class="task-form">
 
             <label>
                 Task title
-                <input
-                    type="text"
-                    name="title"
-                    id="editTaskTitle"
-                    required
-                    maxlength="100"
-                    placeholder="Enter task title"
-                >
+                <input type="text" name="title" id="editTaskTitle" required maxlength="100"
+                    placeholder="Enter task title">
             </label>
 
             <label>
                 Description
-                <textarea
-                    name="description"
-                    id="editTaskDescription"
-                    rows="3"
-                    placeholder="Add task details..."
-                ></textarea>
+                <textarea name="description" id="editTaskDescription" rows="3"
+                    placeholder="Add task details..."></textarea>
             </label>
 
             <div class="form-grid">
@@ -302,11 +260,7 @@
 
                 <label>
                     Due date
-                    <input
-                        type="date"
-                        name="due_date"
-                        id="editTaskDueDate"
-                    >
+                    <input type="date" name="due_date" id="editTaskDueDate">
                 </label>
 
             </div>
@@ -322,145 +276,145 @@
 
 <!-- PAGE JAVASCRIPT -->
 <script>
-document.addEventListener("DOMContentLoaded", function () {
+    document.addEventListener("DOMContentLoaded", function () {
 
-    // MODAL ELEMENTS
-    const taskModal = document.getElementById("taskModal");
-    const editTaskModal = document.getElementById("editTaskModal");
+        // MODAL ELEMENTS
+        const taskModal = document.getElementById("taskModal");
+        const editTaskModal = document.getElementById("editTaskModal");
 
-    const openTaskModal = document.getElementById("openTaskModal");
-    const closeTaskModal = document.getElementById("closeTaskModal");
-    const closeEditTaskModal = document.getElementById("closeEditTaskModal");
+        const openTaskModal = document.getElementById("openTaskModal");
+        const closeTaskModal = document.getElementById("closeTaskModal");
+        const closeEditTaskModal = document.getElementById("closeEditTaskModal");
 
-    const editTaskForm = document.getElementById("editTaskForm");
+        const editTaskForm = document.getElementById("editTaskForm");
 
-    // OPEN ADD TASK MODAL
-    openTaskModal.addEventListener("click", function () {
-        taskModal.classList.add("open");
-    });
-
-    // CLOSE ADD TASK MODAL
-    closeTaskModal.addEventListener("click", function () {
-        taskModal.classList.remove("open");
-    });
-
-    // OPEN EDIT TASK MODAL
-    document.querySelectorAll(".edit-task-button").forEach(function (button) {
-
-        button.addEventListener("click", function () {
-
-            const taskId = this.dataset.id;
-
-            document.getElementById("editTaskTitle").value =
-                this.dataset.title || "";
-
-            document.getElementById("editTaskDescription").value =
-                this.dataset.description || "";
-
-            document.getElementById("editTaskPriority").value =
-                this.dataset.priority || "Medium";
-
-            document.getElementById("editTaskDueDate").value =
-                this.dataset.dueDate || "";
-
-            // CONNECT FORM TO FLASK EDIT ROUTE
-            editTaskForm.action =
-                "{{ url_for('edit_task', task_id=0) }}".replace("/0", "/" + taskId);
-
-            editTaskModal.classList.add("open");
+        // OPEN ADD TASK MODAL
+        openTaskModal.addEventListener("click", function () {
+            taskModal.classList.add("open");
         });
 
-    });
+        // CLOSE ADD TASK MODAL
+        closeTaskModal.addEventListener("click", function () {
+            taskModal.classList.remove("open");
+        });
 
-    // CLOSE EDIT TASK MODAL
-    closeEditTaskModal.addEventListener("click", function () {
-        editTaskModal.classList.remove("open");
-    });
+        // OPEN EDIT TASK MODAL
+        document.querySelectorAll(".edit-task-button").forEach(function (button) {
 
-    // CLOSE MODALS WHEN CLICKING OUTSIDE
-    [taskModal, editTaskModal].forEach(function (modal) {
+            button.addEventListener("click", function () {
 
-        modal.addEventListener("click", function (event) {
+                const taskId = this.dataset.id;
 
-            if (event.target === modal) {
-                modal.classList.remove("open");
+                document.getElementById("editTaskTitle").value =
+                    this.dataset.title || "";
+
+                document.getElementById("editTaskDescription").value =
+                    this.dataset.description || "";
+
+                document.getElementById("editTaskPriority").value =
+                    this.dataset.priority || "Medium";
+
+                document.getElementById("editTaskDueDate").value =
+                    this.dataset.dueDate || "";
+
+                // CONNECT FORM TO FLASK EDIT ROUTE
+                editTaskForm.action =
+                    "{{ url_for('edit_task', task_id=0) }}".replace("/0", "/" + taskId);
+
+                editTaskModal.classList.add("open");
+            });
+
+        });
+
+        // CLOSE EDIT TASK MODAL
+        closeEditTaskModal.addEventListener("click", function () {
+            editTaskModal.classList.remove("open");
+        });
+
+        // CLOSE MODALS WHEN CLICKING OUTSIDE
+        [taskModal, editTaskModal].forEach(function (modal) {
+
+            modal.addEventListener("click", function (event) {
+
+                if (event.target === modal) {
+                    modal.classList.remove("open");
+                }
+
+            });
+
+        });
+
+        // CLOSE MODALS WITH ESCAPE
+        document.addEventListener("keydown", function (event) {
+
+            if (event.key === "Escape") {
+                taskModal.classList.remove("open");
+                editTaskModal.classList.remove("open");
             }
 
         });
 
-    });
+        // SEARCH AND FILTERS
+        const searchInput = document.getElementById("taskSearch");
+        const statusFilter = document.getElementById("statusFilter");
+        const priorityFilter = document.getElementById("priorityFilter");
+        const dueFilter = document.getElementById("dueFilter");
 
-    // CLOSE MODALS WITH ESCAPE
-    document.addEventListener("keydown", function (event) {
+        const taskItems = document.querySelectorAll(".task-item");
+        const noResults = document.getElementById("noResults");
 
-        if (event.key === "Escape") {
-            taskModal.classList.remove("open");
-            editTaskModal.classList.remove("open");
+        function filterTasks() {
+
+            const search = searchInput.value.toLowerCase().trim();
+            const status = statusFilter.value;
+            const priority = priorityFilter.value;
+            const due = dueFilter.value;
+
+            let visibleCount = 0;
+
+            taskItems.forEach(function (task) {
+
+                const matchesSearch =
+                    task.dataset.search.includes(search);
+
+                const matchesStatus =
+                    !status || task.dataset.status === status;
+
+                const matchesPriority =
+                    !priority ||
+                    task.dataset.priority.toLowerCase() === priority.toLowerCase();
+
+                const matchesDue =
+                    !due ||
+                    (due === "overdue" && task.dataset.overdue === "yes") ||
+                    (due === "upcoming" && task.dataset.overdue === "no");
+
+                const visible =
+                    matchesSearch &&
+                    matchesStatus &&
+                    matchesPriority &&
+                    matchesDue;
+
+                task.style.display = visible ? "" : "none";
+
+                if (visible) {
+                    visibleCount++;
+                }
+
+            });
+
+            noResults.classList.toggle(
+                "hidden",
+                visibleCount !== 0 || taskItems.length === 0
+            );
         }
 
+        searchInput.addEventListener("input", filterTasks);
+        statusFilter.addEventListener("change", filterTasks);
+        priorityFilter.addEventListener("change", filterTasks);
+        dueFilter.addEventListener("change", filterTasks);
+
     });
-
-    // SEARCH AND FILTERS
-    const searchInput = document.getElementById("taskSearch");
-    const statusFilter = document.getElementById("statusFilter");
-    const priorityFilter = document.getElementById("priorityFilter");
-    const dueFilter = document.getElementById("dueFilter");
-
-    const taskItems = document.querySelectorAll(".task-item");
-    const noResults = document.getElementById("noResults");
-
-    function filterTasks() {
-
-        const search = searchInput.value.toLowerCase().trim();
-        const status = statusFilter.value;
-        const priority = priorityFilter.value;
-        const due = dueFilter.value;
-
-        let visibleCount = 0;
-
-        taskItems.forEach(function (task) {
-
-            const matchesSearch =
-                task.dataset.search.includes(search);
-
-            const matchesStatus =
-                !status || task.dataset.status === status;
-
-            const matchesPriority =
-                !priority ||
-                task.dataset.priority.toLowerCase() === priority.toLowerCase();
-
-            const matchesDue =
-                !due ||
-                (due === "overdue" && task.dataset.overdue === "yes") ||
-                (due === "upcoming" && task.dataset.overdue === "no");
-
-            const visible =
-                matchesSearch &&
-                matchesStatus &&
-                matchesPriority &&
-                matchesDue;
-
-            task.style.display = visible ? "" : "none";
-
-            if (visible) {
-                visibleCount++;
-            }
-
-        });
-
-        noResults.classList.toggle(
-            "hidden",
-            visibleCount !== 0 || taskItems.length === 0
-        );
-    }
-
-    searchInput.addEventListener("input", filterTasks);
-    statusFilter.addEventListener("change", filterTasks);
-    priorityFilter.addEventListener("change", filterTasks);
-    dueFilter.addEventListener("change", filterTasks);
-
-});
 </script>
 
 {% endblock %}
